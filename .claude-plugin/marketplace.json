@@ -4,18 +4,17 @@
     "name": "Thanaen"
   },
   "metadata": {
-    "description": "Emil Kowalski's design engineering skills, tracked straight from emilkowalski/skill."
+    "description": "Emil Kowalski's design engineering skills, synced weekly from emilkowalski/skills."
   },
   "plugins": [
     {
       "name": "emil",
       "description": "Emil Kowalski's design engineering skills (animation, UI polish, Apple design, Swift, Sonner...).",
-      "source": {
-        "source": "url",
-        "url": "https://github.com/emilkowalski/skills.git"
-      },
-      "homepage": "https://emilkowal.ski/skill",
-      "strict": false
+      "source": "./plugins/emil",
+      "metadata": {
+        "upstream": "https://github.com/emilkowalski/skills",
+        "upstreamSha": "8191efe18fc813cc77854c0b7dc10960d18130fa"
+      }
     }
   ]
 }
