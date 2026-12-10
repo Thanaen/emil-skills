@@ -1,60 +1,45 @@
 #!/usr/bin/env bash
-# Copy the latest emilkowalski/skills into plugins/emil.
-#
-# Upstream pins "version": "1.0.0" in its plugin.json, so Claude Code never
-# sees a new version when it installs from that repository directly. This
-# copy drops the field: Claude Code then versions the plugin by the commit
-# that last changed plugins/emil, and auto-update picks up each sync.
-#
-# Writes changed=true|false and needs_review=true|false to $GITHUB_OUTPUT
-# when it is set. FORCE=1 re-copies even when the upstream commit is known.
+# Copy the upstream plugin into plugins/emil without its pinned version. See README.
+# Prints needs_review=true|false, and appends it to $GITHUB_OUTPUT when set.
 set -euo pipefail
 
-UPSTREAM="${UPSTREAM:-https://github.com/emilkowalski/skills.git}"
-ROOT="$(git rev-parse --show-toplevel)"
-DEST="$ROOT/plugins/emil"
-CATALOG="$ROOT/.claude-plugin/marketplace.json"
-
-output() { [[ -n "${GITHUB_OUTPUT:-}" ]] && echo "$1" >>"$GITHUB_OUTPUT"; echo "$1"; }
-
-remote_sha="$(git ls-remote "$UPSTREAM" HEAD | cut -f1)"
-known_sha="$(jq -r '.plugins[] | select(.name == "emil") | .metadata.upstreamSha // ""' "$CATALOG")"
-
-if [[ "$remote_sha" == "$known_sha" && -d "$DEST" && -z "${FORCE:-}" ]]; then
-  output changed=false
-  exit 0
-fi
+root="$(git rev-parse --show-toplevel)"
+catalog="$root/.claude-plugin/marketplace.json"
+dest="$root/plugins/emil"
+entry='.plugins[] | select(.name == "emil")'
+upstream="$(jq -er "$entry.metadata.upstream" "$catalog")"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-git clone --quiet --depth 1 "$UPSTREAM" "$work/src"
+git clone --quiet --depth 1 "$upstream" "$work/src"
 sha="$(git -C "$work/src" rev-parse HEAD)"
 
-rm -rf "$DEST"
-mkdir -p "$DEST"
-git -C "$work/src" archive HEAD | tar -x -C "$DEST"
-rm -f "$DEST/.claude-plugin/marketplace.json"
+rm -rf "$dest"
+mkdir -p "$dest"
+git -C "$work/src" archive HEAD | tar -x -C "$dest"
+rm -f "$dest/.claude-plugin/marketplace.json" "$dest/.gitignore" "$dest/.gitattributes"
 
-manifest="$DEST/.claude-plugin/plugin.json"
-jq 'del(.version)' "$manifest" >"$work/plugin.json" && mv "$work/plugin.json" "$manifest"
+manifest="$dest/.claude-plugin/plugin.json"
+jq -e 'type == "object"' "$manifest" >/dev/null
+jq 'del(.version)' "$manifest" >"$work/plugin.json"
+mv "$work/plugin.json" "$manifest"
+jq --arg sha "$sha" "($entry.metadata.upstreamSha) = \$sha" "$catalog" >"$work/marketplace.json"
+mv "$work/marketplace.json" "$catalog"
 
-jq --arg sha "$sha" '(.plugins[] | select(.name == "emil") | .metadata.upstreamSha) = $sha' \
-  "$CATALOG" >"$work/marketplace.json" && mv "$work/marketplace.json" "$CATALOG"
+# Skills are Markdown. Anything that can run code on install (hooks, servers,
+# monitors, binaries, shell lines in a skill, tool grants) waits for a human.
+cd "$dest"
+reasons="$(
+  find . -type f | grep -vE '^\./(LICENSE|[^/]+\.md|\.claude-plugin/(plugin\.json|icon\.png)|skills/.+\.md)$' | sed 's/^/unexpected file: /'
+  jq -r 'keys - ["name", "displayName", "description", "author", "homepage", "repository", "license", "keywords", "icon"] | .[] | "manifest key: " + .' .claude-plugin/plugin.json
+  # shellcheck disable=SC2016 # literal backticks: the !`command` skill syntax
+  grep -rlE '^(allowed-tools|hooks|shell):|(^|[[:space:]])!`|^```!' --include='*.md' . | sed 's/^/shell or tool grant: /'
+)" || true
 
-# Skills are Markdown. Hooks, MCP/LSP servers, monitors and binaries run code
-# on every machine that installs the plugin, so a human merges those.
-needs_review=false
-for path in hooks bin monitors .mcp.json .lsp.json; do
-  [[ -e "$DEST/$path" ]] && needs_review=true
-done
-if jq -e 'has("hooks") or has("mcpServers") or has("lspServers")' "$manifest" >/dev/null; then
+if [[ -n "$reasons" ]]; then
+  echo "$reasons"
   needs_review=true
-fi
-
-if git -C "$ROOT" diff --quiet -- "$DEST" "$CATALOG" && [[ -z "$(git -C "$ROOT" ls-files --others --exclude-standard -- "$DEST")" ]]; then
-  output changed=false
 else
-  output changed=true
+  needs_review=false
 fi
-output "needs_review=$needs_review"
-output "sha=$sha"
+echo "needs_review=$needs_review" | tee -a "${GITHUB_OUTPUT:-/dev/null}"

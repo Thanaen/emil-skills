@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: sync-upstream
@@ -23,27 +22,18 @@ jobs:
       - id: sync
         run: scripts/sync-upstream.sh
 
-      - if: steps.sync.outputs.changed == 'true'
+      - env:
+          NEEDS_REVIEW: ${{ steps.sync.outputs.needs_review }}
         run: |
+          git add -A plugins/emil .claude-plugin/marketplace.json
+          git diff --cached --quiet && exit 0
+          sha="$(jq -r '.plugins[] | select(.name == "emil") | .metadata.upstreamSha' .claude-plugin/marketplace.json)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A plugins/emil .claude-plugin/marketplace.json
-          git commit -m "chore(emil): sync emilkowalski/skills@${SHA::7}"
-        env:
-          SHA: ${{ steps.sync.outputs.sha }}
-
-      - if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.needs_review == 'false'
-        run: git push origin HEAD:${{ github.ref_name }}
-
-      - if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.needs_review == 'true'
-        run: |
-          branch="sync/upstream-${SHA::7}"
-          git push --force origin "HEAD:refs/heads/$branch"
-          gh pr create --head "$branch" --title "chore(emil): sync emilkowalski/skills@${SHA::7}" \
-            --body "Upstream now ships hooks, MCP/LSP servers, monitors or binaries. These run code on install, so this sync waits for a manual merge." \
-            || echo "::warning::Could not open the PR. Open one from $branch by hand."
-          echo "::error::Upstream adds executable components. Review branch $branch before merging."
-          exit 1
-        env:
-          SHA: ${{ steps.sync.outputs.sha }}
-          GH_TOKEN: ${{ github.token }}
+          git commit -m "chore(emil): sync emilkowalski/skills@${sha::7}"
+          if [[ "$NEEDS_REVIEW" == true ]]; then
+            git push --force origin HEAD:refs/heads/sync/upstream
+            echo "::error::Upstream ships more than plain skills (see the sync step). Review and merge the sync/upstream branch by hand."
+            exit 1
+          fi
+          git push origin "HEAD:$GITHUB_REF_NAME"

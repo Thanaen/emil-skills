@@ -17,10 +17,10 @@ Upstream's `plugin.json` pins `"version": "1.0.0"`, so a marketplace that points
 
 This repository keeps a copy in `plugins/emil` with the `version` field removed. Claude Code then versions the plugin by the commit that last changed that folder, so each sync reaches auto-update.
 
-[`sync-upstream.yml`](.github/workflows/sync-upstream.yml) runs every Monday and on demand from the Actions tab. It calls [`scripts/sync-upstream.sh`](scripts/sync-upstream.sh), which:
+[`scripts/sync-upstream.sh`](scripts/sync-upstream.sh) copies the upstream tree into `plugins/emil`, drops `version`, and records the upstream commit in `marketplace.json`. It then checks that the copy holds only Markdown and plugin metadata: no hooks, servers, monitors or other files, no tool grants or shell lines in a skill. Anything else sets `needs_review=true`.
 
-- compares upstream `HEAD` with the commit recorded in `marketplace.json` and stops there when they match;
-- otherwise copies the upstream tree into `plugins/emil`, drops `version`, and records the new commit;
-- commits to `main` when the copy holds only skills and docs. If upstream adds hooks, MCP/LSP servers, monitors or binaries, it pushes a `sync/upstream-<sha>` branch and fails the run so a human reviews it.
+[`sync-upstream.yml`](.github/workflows/sync-upstream.yml) runs the script every Monday and on demand from the Actions tab. When the copy changed, it commits to `main`. When the check flagged something, it pushes the commit to the `sync/upstream` branch instead and fails the run, so you review and merge it by hand.
 
-Run `scripts/sync-upstream.sh` locally to sync by hand.
+To sync by hand, run `scripts/sync-upstream.sh`, then commit `plugins/emil` and `.claude-plugin/marketplace.json`.
+
+GitHub disables scheduled workflows in a public repository after 60 days without activity. If upstream stays quiet that long, re-enable the workflow from the Actions tab.
