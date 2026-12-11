@@ -1,0 +1,39 @@
+name: Sync upstream skills
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: sync
+        run: scripts/sync-upstream.sh
+
+      - env:
+          NEEDS_REVIEW: ${{ steps.sync.outputs.needs_review }}
+        run: |
+          git add -A plugins/emil .claude-plugin/marketplace.json
+          git diff --cached --quiet && exit 0
+          sha="$(jq -r '.plugins[] | select(.name == "emil") | .metadata.upstreamSha' .claude-plugin/marketplace.json)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(emil): sync emilkowalski/skills@${sha::7}"
+          if [[ "$NEEDS_REVIEW" == true ]]; then
+            git push --force origin HEAD:refs/heads/sync/upstream
+            echo "::error::Upstream ships more than plain skills (see the sync step). Review and merge the sync/upstream branch by hand."
+            exit 1
+          fi
+          git push origin "HEAD:$GITHUB_REF_NAME"
