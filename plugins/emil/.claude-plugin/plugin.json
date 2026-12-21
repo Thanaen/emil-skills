@@ -14,6 +14,5 @@
     "motion",
     "ui",
     "design-engineering"
-  ],
-  "icon": "./.claude-plugin/icon.png"
+  ]
 }
