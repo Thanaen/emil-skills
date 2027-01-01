@@ -25,7 +25,8 @@ jobs:
 
       # claude.ai re-syncs the marketplace when a pull request merges, not on a
       # direct push: https://github.com/anthropics/claude-code/issues/93825
-      - env:
+      - name: Open and merge the sync pull request
+        env:
           GH_TOKEN: ${{ github.token }}
           NEEDS_REVIEW: ${{ steps.sync.outputs.needs_review }}
           BRANCH: sync/upstream
@@ -40,7 +41,8 @@ jobs:
           git commit -m "$title"
           git push --force origin "HEAD:refs/heads/$BRANCH"
 
-          pr="$(gh pr list --head "$BRANCH" --base "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number // empty')"
+          # --head matches the branch name only, so skip pull requests from forks.
+          pr="$(gh pr list --head "$BRANCH" --base "$GITHUB_REF_NAME" --state open --limit 100 --json url,isCrossRepository --jq 'map(select(.isCrossRepository | not))[0].url // empty')"
           if [[ -n "$pr" ]]; then
             gh pr edit "$pr" --title "$title" --body "$body"
           else
